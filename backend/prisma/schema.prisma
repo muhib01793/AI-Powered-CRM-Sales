@@ -1,0 +1,256 @@
+// AI-CRM Prisma schema
+// Relationships are enforced with foreign keys. Soft-archival is used for
+// leads and deals (archivedAt) so historical pipeline data is preserved.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  SALES_REP
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  CONVERTED
+  LOST
+}
+
+enum LeadPriority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum LeadSource {
+  WEBSITE
+  REFERRAL
+  SOCIAL_MEDIA
+  OTHER
+}
+
+enum DealStage {
+  NEW_OPPORTUNITY
+  IN_DISCUSSION
+  PROPOSAL
+  NEGOTIATION
+  WON
+  LOST
+}
+
+enum TaskStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+}
+
+enum ActivityType {
+  NOTE
+  CALL
+  EMAIL
+  MEETING
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  name         String
+  passwordHash String
+  role         Role      @default(SALES_REP)
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  ownedLeads    Lead[]         @relation("LeadOwner")
+  ownedDeals    Deal[]         @relation("DealOwner")
+  assignedTasks Task[]         @relation("TaskAssignee")
+  activities    Activity[]     @relation("ActivityAuthor")
+  notifications Notification[]
+
+  @@index([role, isActive])
+}
+
+model Company {
+  id        String    @id @default(cuid())
+  name      String
+  website   String?
+  industry  String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  contacts Contact[]
+  leads    Lead[]
+  deals    Deal[]
+
+  @@index([name])
+}
+
+model Contact {
+  id        String    @id @default(cuid())
+  name      String
+  email     String?
+  phone     String?
+  companyId String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  company    Company?   @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  leads      Lead[]
+  deals      Deal[]
+  tasks      Task[]
+  activities Activity[]
+
+  @@index([companyId])
+  @@index([email])
+}
+
+model Lead {
+  id         String       @id @default(cuid())
+  name       String
+  email      String?
+  phone      String?
+  source     LeadSource   @default(OTHER)
+  status     LeadStatus   @default(NEW)
+  priority   LeadPriority @default(MEDIUM)
+  notes      String?      @db.Text
+  ownerId    String
+  companyId  String?
+  contactId  String?
+  archivedAt DateTime?
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  owner      User       @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  company    Company?   @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  contact    Contact?   @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  deals      Deal[]
+  tasks      Task[]
+  activities Activity[]
+
+  @@index([status])
+  @@index([source])
+  @@index([ownerId])
+  @@index([email])
+  @@index([name])
+  @@index([archivedAt])
+}
+
+model Deal {
+  id                String    @id @default(cuid())
+  title             String
+  value             Decimal   @db.Decimal(14, 2)
+  expectedCloseDate DateTime?
+  stage             DealStage @default(NEW_OPPORTUNITY)
+  closedAt          DateTime?
+  leadId            String
+  companyId         String?
+  contactId         String?
+  ownerId           String
+  archivedAt        DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  lead         Lead                @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  company      Company?            @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  contact      Contact?            @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  owner        User                @relation("DealOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  stageHistory DealStageHistory[]
+  tasks        Task[]
+  activities   Activity[]
+
+  @@index([stage])
+  @@index([ownerId])
+  @@index([leadId])
+  @@index([closedAt])
+  @@index([archivedAt])
+}
+
+model DealStageHistory {
+  id          String    @id @default(cuid())
+  dealId      String
+  fromStage   DealStage?
+  toStage     DealStage
+  changedById String
+  changedAt   DateTime  @default(now())
+
+  deal Deal @relation(fields: [dealId], references: [id], onDelete: Cascade)
+
+  @@index([dealId])
+}
+
+model Task {
+  id          String     @id @default(cuid())
+  title       String
+  description String?    @db.Text
+  dueDate     DateTime
+  status      TaskStatus @default(PENDING)
+  completedAt DateTime?
+  assigneeId  String
+  leadId      String?
+  contactId   String?
+  dealId      String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  assignee User     @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  lead     Lead?    @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  contact  Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  deal     Deal?    @relation(fields: [dealId], references: [id], onDelete: Cascade)
+
+  @@index([assigneeId, status])
+  @@index([dueDate])
+  @@index([leadId])
+  @@index([dealId])
+}
+
+model Activity {
+  id        String       @id @default(cuid())
+  type      ActivityType @default(NOTE)
+  body      String       @db.Text
+  leadId    String?
+  dealId    String?
+  contactId String?
+  authorId  String
+  createdAt DateTime     @default(now())
+
+  lead    Lead?    @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  deal    Deal?    @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  contact Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  author  User     @relation("ActivityAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([leadId, createdAt])
+  @@index([dealId, createdAt])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  message   String
+  leadId    String?
+  taskId    String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+}
+
+// Idempotency ledger for automation rules. The unique key is written in the
+// same transaction as the side effects, so a repeated event cannot create a
+// second task or notification.
+model AutomationEvent {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  rule      String
+  createdAt DateTime @default(now())
+}

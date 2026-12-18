@@ -1,0 +1,25 @@
+# Optional: runs only PostgreSQL for local development.
+# The backend and frontend run on your machine with `npm run start:dev` and `npm run dev`.
+# Docker is not required; a locally installed PostgreSQL 14+ works equally well.
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: ai-crm-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: crm_user
+      POSTGRES_DB: crm_db
+      # Set POSTGRES_PASSWORD in a root-level .env file (never commit it).
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your .env file}
+    ports:
+      - "5432:5432"
+    volumes:
+      - crm_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crm_user -d crm_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  crm_db_data:
